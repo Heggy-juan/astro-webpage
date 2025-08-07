@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>气象数据可视化</title>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+  <style>
+    body { background: #fff; color: #222; font-family: 'Microsoft YaHei', sans-serif; margin: 0; }
+
+    .page-header-with-buttons {
+      display: block;
+      text-align: center;
+      padding: 20px 0 10px;
+      background: #fff;
+      border-bottom: 1px solid #ccc;
+    }
+
+    .page-title {
+      font-size: 36px;
+      font-weight: bold;
+      color: #2c3e50;
+      margin: 0;
+    }
+
+    .header-buttons {
+      display: flex;
+      gap: 12px;
+    }
+
+    .back-button, .close-button {
+      background: #3498db;
+      color: white;
+      border: none;
+      padding: 8px 16px;
+      font-size: 15px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .close-button {
+      background: #e74c3c;
+    }
+
+    .back-button:hover {
+      background: #2980b9;
+    }
+
+    .close-button:hover {
+      background: #c0392b;
+    }
+
+    .section-divider {
+      width: 95%;
+      margin: 0 auto 10px auto;
+      border: none;
+      border-top: 2px solid #ccc;
+    }
+
+    .chart-grid { display: flex; flex-direction: column; margin-top: 10px; }
+    .chart-panel {
+      width: 1000px; margin: 20px auto; padding: 10px;
+      background: #fff; border-radius: 8px;
+    }
+
+    .chart-header {
+      display: flex; justify-content: space-between; align-items: center;
+      font-weight: 700; font-size: 16px; color: #333; margin-bottom: 5px;
+    }
+
+    .chart-header span.title-text {
+      display: inline-block; font-size: 18px; margin-right: 10px;
+    }
+
+    .toolbar {
+      display: flex; align-items: center; gap: 10px;
+    }
+
+    .toolbar i {
+      font-size: 16px; cursor: pointer; color: #666;
+      transition: all 0.2s ease;
+    }
+
+    .toolbar i:hover { color: #000; }
+
+    .echart-box { height: 220px; }
+
+    .refresh-footer {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      flex-direction: column;
+      margin: 30px 0 40px;
+    }
+
+    .countdown-box {
+      background-color: #f0f0f0;
+      color: #333;
+      border-radius: 20px;
+      padding: 6px 18px;
+      font-size: 15px;
+      margin-bottom: 10px;
+    }
+
+    .refresh-btn {
+      background-color: #3498db;
+      color: white;
+      border: none;
+      padding: 8px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 16px;
+      transition: background 0.3s;
+    }
+
+    .refresh-btn:hover {
+      background-color: #2980b9;
+    }
+
+    .data-view-container {
+      display: none; position: fixed; z-index: 1000;
+      left: 50%; top: 50%; transform: translate(-50%, -50%);
+      width: 600px; max-height: 400px; overflow-y: auto;
+      background: white; padding: 15px; border-radius: 10px;
+      box-shadow: 0 0 12px rgba(0,0,0,0.2);
+    }
+
+    .data-view-container table {
+      width: 100%; border-collapse: collapse; margin-top: 10px;
+    }
+
+    .data-view-container th, .data-view-container td {
+      border: 1px solid #ddd; padding: 8px; text-align: center;
+    }
+
+    .data-view-container .close-btn {
+      position: absolute; right: 10px; top: 10px;
+      background: #e74c3c; color: white;
+      border: none; padding: 4px 10px;
+      border-radius: 5px; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <!-- 中间主标题与按钮 -->
+  <div class="page-header-with-buttons" style="text-align: center; margin-top: 20px;">
+    <h1 class="page-title" id="mainTitle" style="margin-bottom: 10px;">8月3日站点天气情况</h1>
+  </div>
+
+  <hr class="section-divider">
+
+  <!-- 图表容器 -->
+  <div class="chart-grid" id="chartGrid"></div>
+
+  <!-- 底部刷新 -->
+  <div class="refresh-footer">
+    <div class="countdown-box">
+      ⏳ 自动刷新：<span id="refreshCountdown">60</span> 秒
+    </div>
+    <button class="refresh-btn" onclick="location.reload()">🔁 手动刷新</button>
+  </div>
+
+  <!-- 数据视图弹窗 -->
+  <div class="data-view-container" id="dataViewContainer">
+    <button class="close-btn" onclick="closeDataView()">关闭</button>
+    <div id="dataViewTitle" style="font-weight:bold;margin-bottom:5px;"></div>
+    <table id="dataViewTable">
+      <thead><tr><th>时间</th><th>值</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <script>
+    function closeEmbedded() {
+      if (window.parent && window.parent.closeEmbedded) {
+        window.parent.closeEmbedded();
+      }
+    }
+
+    // 设置日期标题
+    const today = new Date();
+    const dateStr = `${today.getMonth() + 1}月${today.getDate()}日`;
+    document.getElementById("mainTitle").innerText = `${dateStr}站点天气情况`;
+
+    const fields = [
+      { key: "temp", name: "温度", unit: "℃", color: "#e67e22" },
+      { key: "feels_like", name: "体感温度", unit: "℃", color: "#f39c12" },
+      { key: "humidity", name: "湿度", unit: "%", color: "#3498db" },
+      { key: "pressure", name: "气压", unit: "hPa", color: "#34495e" },
+      { key: "sea_level", name: "海平面气压", unit: "hPa", color: "#16a085" },
+      { key: "grnd_level", name: "地面气压", unit: "hPa", color: "#2c3e50" },
+      { key: "wind_speed", name: "风速", unit: "m/s", color: "#8e44ad" },
+      { key: "wind_gust", name: "阵风", unit: "m/s", color: "#9b59b6" },
+      { key: "wind_deg", name: "风向", unit: "°", color: "#2980b9" },
+      { key: "visibility", name: "能见度", unit: "m", color: "#7f8c8d" },
+      { key: "clouds", name: "云量", unit: "%", color: "#c0392b" },
+    ];
+
+    let charts = {};
+    let historyData = [];
+
+    async function fetchData() {
+      let res = await fetch('/sub/api/history');
+      let data = await res.json();
+      historyData = data;
+      drawAllCharts();
+    }
+    function drawAllCharts() {
+      const grid = document.getElementById('chartGrid');
+      grid.innerHTML = "";
+      fields.forEach(f => {
+        const panel = document.createElement('div');
+        panel.className = 'chart-panel';
+
+        const header = document.createElement('div');
+        header.className = 'chart-header';
+        const title = `<span class="title-text">${f.name}变化</span>
+                       <span>${f.name}数据: ${historyData[0]?.time} 至 ${historyData.at(-1)?.time}</span>`;
+        const toolbar = `<div class="toolbar">
+                          <i class="icon-view" title="数据视图" onclick="showDataView('${f.key}')">📄</i>
+                          <i onclick="toggleChart('${f.key}')" title="切换图形">📈</i>
+                          <i onclick="refreshChart('${f.key}')" title="刷新">🔄</i>
+                          <i onclick="downloadChart('${f.key}')" title="下载">📥</i>
+                        </div>`;
+        header.innerHTML = title + toolbar;
+        panel.appendChild(header);
+
+        const chartDiv = document.createElement('div');
+        chartDiv.id = `chart_${f.key}`;
+        chartDiv.className = 'echart-box';
+        panel.appendChild(chartDiv);
+
+        grid.appendChild(panel);
+        drawChart(f.key);
+      });
+    }
+
+    // ⬅️ 工具函数：将十六进制颜色转为 rgba
+    function hexToRgba(hex, alpha) {
+        let c = hex.replace('#', '');
+        if (c.length === 3) c = c.split('').map(x => x + x).join('');
+        const bigint = parseInt(c, 16);
+        const r = (bigint >> 16) & 255;
+        const g = (bigint >> 8) & 255;
+        const b = bigint & 255;
+        return `rgba(${r},${g},${b},${alpha})`;
+    }
+    // ✅ 绑定字段 key 与颜色渐变的对应关系
+    const gradientMap = {
+        temp:        { from: '#FAD126', to: '#FF564E' },   // 温度：黄 → 红
+        temp_max:    { from: '#FAD126', to: '#FF564E' },
+        temp_min:    { from: '#F2F5D0', to: '#F9957F' },   // 最低温：淡黄 → 粉橙
+        feels_like:  { from: '#FAD126', to: '#FF564E' },
+        humidity:    { from: '#AAF0E4', to: '#162593' },   // 湿度：青 → 蓝紫
+        pressure:    { from: '#FDE789', to: '#119DA4' },
+        sea_level:   { from: '#FDE789', to: '#119DA4' },
+        grnd_level:  { from: '#FDE789', to: '#119DA4' },
+        wind_speed:  { from: '#CCFFAA', to: '#1E5B53' },
+        wind_gust:   { from: '#CCFFAA', to: '#1E5B53' },
+        wind_deg:    { from: '#AAF0E4', to: '#162593' },
+        visibility:  { from: '#F2F5D0', to: '#F9957F' },
+        clouds:      { from: '#AAF0E4', to: '#162593' },
+        rain_1h:     { from: '#FDE789', to: '#119DA4' },
+        rain_3h:     { from: '#FDE789', to: '#119DA4' }
+    };
+    function drawChart(fieldKey, type = 'line') {
+        const f = fields.find(x => x.key === fieldKey);
+        const el = document.getElementById('chart_' + fieldKey);
+        const chart = echarts.init(el);
+
+        const data = historyData.map(d => {
+            const v = d[fieldKey];
+            return (v === null || v === undefined || v === "nan") ? null : parseFloat(v);
+        });
+        const times = historyData.map(d => d.time?.slice(11, 16));
+        const validData = data.filter(x => x != null);
+        const min = Math.min(...validData);
+        const max = Math.max(...validData);
+        const range = max - min || 1;
+
+        // 每个字段使用固定配色方案，绑定渐变
+        const gradientMap = {
+            temp:        { from: '#FAD126', to: '#FF564E' },  // 温度：橙 → 红
+            temp_max:    { from: '#FAD126', to: '#FF564E' },
+            temp_min:    { from: '#F2F5D0', to: '#F9957F' },
+            humidity:    { from: '#AAF0E4', to: '#162593' },
+            pressure:    { from: '#CCFFAA', to: '#1E5B53' },
+            wind_speed:  { from: '#FDE789', to: '#119DA4' },
+            wind_gust:   { from: '#FDE789', to: '#119DA4' },
+            clouds:      { from: '#F2F5D0', to: '#F9957F' },
+            visibility:  { from: '#AAF0E4', to: '#162593' }
+            // 其他字段可继续补充
+        };
+
+        const selected = gradientMap[fieldKey] || { from: f.color, to: f.color };
+        const lineGradient = new echarts.graphic.LinearGradient(0, 0, 1, 0, [
+            { offset: 0, color: selected.from },
+            { offset: 1, color: selected.to }
+        ]);
+
+        const areaGradient = new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: hexToRgba(selected.from, 0.3) },
+            { offset: 1, color: hexToRgba(selected.to, 0.05) }
+        ]);
+        chart.setOption({
+            grid: {
+            left: 40, right: 20, top: 50, bottom: 30
+            },
+            tooltip: {
+            trigger: 'axis',
+            textStyle: { color: '#000', fontWeight: 'bold' },
+            axisPointer: { type: 'shadow' }  // ✅ 鼠标悬停时突显柱
+            },
+            xAxis: {
+                type: 'category',
+                data: times,
+                axisLabel: {
+                    rotate: 0,
+                    fontSize: 11,
+                    color: '#333',  // ✅ 横轴字体更清晰
+                    formatter: (value, index) => index % 10 === 0 ? value : ''
+                },
+                axisLine: { show: true, lineStyle: { color: '#aaa' } },
+                axisTick: { show: false },
+                splitLine: { show: false }
+            },
+            yAxis: {
+                type: 'value',
+                name: f.unit,
+                min: 'dataMin',
+                max: 'dataMax',
+                splitNumber: 6,
+                axisLabel: { fontSize: 12, color: '#333' },  // ✅ 纵轴字体更清晰
+                splitLine: { lineStyle: { color: '#eee' } }
+            },
+            legend: {
+                textStyle: { color: '#333' }  // ✅ 图例字体清晰
+            },
+            series: [{
+            name: f.name,
+            data: data,
+            type: type,
+            smooth: type === 'line',
+            showSymbol: false,
+            barCategoryGap: '0%',
+            lineStyle: type === 'line' ? {
+                width: 3,
+                color: lineGradient
+            } : undefined,
+            areaStyle: type === 'line' ? {
+                opacity: 0.6,
+                color: areaGradient
+            } : undefined,
+            barWidth: type === 'bar' ? 1.5 : undefined,  // ✅ 极细柱子
+            itemStyle: {
+                color: type === 'bar' ? hexToRgba(f.color || '#888', 0.5) : f.color,
+                borderWidth: 0
+            },
+            emphasis: {
+                itemStyle: {
+                color: f.color,
+                opacity: 0.8
+                }
+            },
+            markPoint: {
+                label: { color: '#000', fontWeight: 'bold' },
+                data: [
+                { type: 'max', name: '最大' },
+                { type: 'min', name: '最小' }
+                ]
+            },
+            markLine: {
+                symbol: 'none',
+                tooltip: { trigger: 'item' },
+                label: {
+                formatter: '平均值: {@[1]}',
+                fontSize: 12,
+                color: '#000',
+                position: 'insideEndTop'  // 添加这行！
+                },
+                lineStyle: {
+                type: 'dashed',
+                color: '#888'
+                },
+                data: [{ type: 'average', name: '平均值' }]
+            }
+            }]
+        });
+        charts[fieldKey] = { instance: chart, type };
+    }
+    function toggleChart(fieldKey) {
+      const chart = charts[fieldKey];
+      const nextType = chart.type === 'line' ? 'bar' : 'line';
+      drawChart(fieldKey, nextType);
+    }
+    function refreshChart(fieldKey) {
+      drawChart(fieldKey, charts[fieldKey].type);
+    }
+    function downloadChart(fieldKey) {
+      charts[fieldKey].instance && charts[fieldKey].instance.saveAsImage();
+    }
+    function showDataView(fieldKey) {
+      const container = document.getElementById('dataViewContainer');
+      const tbody = document.querySelector('#dataViewTable tbody');
+      const title = document.getElementById('dataViewTitle');
+      tbody.innerHTML = '';
+
+      const f = fields.find(x => x.key === fieldKey);
+      title.innerText = `${f.name} · 数据视图`;
+
+      historyData.forEach(d => {
+        const row = document.createElement('tr');
+        const timeCell = document.createElement('td');
+        const valueCell = document.createElement('td');
+        timeCell.textContent = d.time?.slice(11, 16) || '--';
+        valueCell.textContent = d[fieldKey];
+        row.appendChild(timeCell);
+        row.appendChild(valueCell);
+        tbody.appendChild(row);
+      });
+      container.style.display = 'block';
+    }
+    function closeDataView() {
+      document.getElementById('dataViewContainer').style.display = 'none';
+    }
+    // 自动刷新 + 倒计时
+    fetchData();
+    setInterval(fetchData, 120000);  // 两分钟刷新一次
+
+    // 倒计时逻辑
+    let countdown = 120;
+    setInterval(() => {
+      countdown--;
+      if (countdown <= 0) location.reload();
+      document.getElementById("refreshCountdown").innerText = countdown;
+    }, 1000);
+  </script>
+</body>
+</html>
+
